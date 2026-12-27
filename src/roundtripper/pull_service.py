@@ -10,6 +10,7 @@ from typing import Any
 from atlassian import Confluence
 from tqdm import tqdm
 
+from roundtripper.api_client import fetch_space
 from roundtripper.file_utils import build_page_path, format_xml, save_file, save_json
 from roundtripper.models import AttachmentInfo, PageInfo, PullResult, SpaceInfo
 
@@ -60,8 +61,7 @@ class PullService:
         LOGGER.info("Fetching space info for: %s", space_key)
         LOGGER.info("Connecting to Confluence API...")
 
-        space_data = self.client.get_space(space_key, expand="homepage")
-        assert isinstance(space_data, dict)  # atlassian SDK return type is too broad
+        space_data = fetch_space(self.client, space_key)
         space = SpaceInfo.from_api_response(space_data)
         LOGGER.info("Space found: %s (key=%s)", space.name, space_key)
 

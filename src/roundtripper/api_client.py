@@ -16,6 +16,62 @@ from roundtripper.config_store import get_settings
 LOGGER = logging.getLogger(__name__)
 
 
+def check_connection(client: ConfluenceApiSdk) -> None:
+    """Fetch one space to verify the connection.
+
+    Confluence Cloud has removed the v1 space endpoints, so v2 is used there.
+
+    Parameters
+    ----------
+    client
+        Confluence API client.
+    """
+    if client.cloud:
+        client.get("api/v2/spaces", params={"limit": 1})
+    else:
+        client.get_all_spaces(limit=1)
+
+
+def fetch_space(client: ConfluenceApiSdk, space_key: str) -> dict[str, Any]:
+    """Fetch a space with its homepage, in the shape of the v1 API.
+
+    Parameters
+    ----------
+    client
+        Confluence API client.
+    space_key
+        The space key.
+
+    Returns
+    -------
+    dict[str, Any]
+        Space data with ``key``, ``name`` and ``homepage``.
+
+    Raises
+    ------
+    ValueError
+        If the space does not exist or is not visible to the user.
+    """
+    if not client.cloud:
+        space_data = client.get_space(space_key, expand="homepage")
+        assert isinstance(space_data, dict)  # atlassian SDK return type is too broad
+        return space_data
+
+    response = client.get("api/v2/spaces", params={"keys": space_key, "limit": 1})
+    assert isinstance(response, dict)  # atlassian SDK return type is too broad
+    results = response.get("results", [])
+    if not results:
+        msg = f"Space not found or not visible: {space_key}"
+        raise ValueError(msg)
+    space = results[0]
+    homepage_id = space.get("homepageId")
+    return {
+        "key": space["key"],
+        "name": space["name"],
+        "homepage": {"id": homepage_id} if homepage_id else None,
+    }
+
+
 class ConfluenceClientFactory:
     """Factory for creating authenticated Confluence API clients with retry config."""
 
@@ -65,7 +121,7 @@ class ConfluenceClientFactory:
             )
             # Test connection
             LOGGER.debug("Testing connection by fetching space list...")
-            instance.get_all_spaces(limit=1)
+            check_connection(instance)
             LOGGER.debug("Connection test successful")
         except Exception as e:
             LOGGER.error("Confluence connection failed: %s", e)

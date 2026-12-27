@@ -288,6 +288,7 @@ class TestPullSpace:
             "ancestors": [],
         }
 
+        mock_client.cloud = False
         mock_client.get_space.return_value = space_data
         # Mock descendant search - no descendants for home page
         mock_client.get.return_value = {"results": [], "_links": {}}
@@ -303,6 +304,7 @@ class TestPullSpace:
     ) -> None:
         """Test pulling a space with no homepage returns early."""
         space_data = {"key": "SPACE", "name": "Test Space"}
+        mock_client.cloud = False
         mock_client.get_space.return_value = space_data
 
         result = pull_service.pull_space(space_key="SPACE")

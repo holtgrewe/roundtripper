@@ -222,13 +222,13 @@ class TestConfluenceConfigCommand:
 
         # Mock get_confluence_client to return a mock client
         mock_client = mocker.Mock()
-        mock_client.get_all_spaces.return_value = {"results": [], "size": 1}
+        mock_client.cloud = True
         mocker.patch("roundtripper.confluence.get_confluence_client", return_value=mock_client)
 
         app(["confluence", "ping"], result_action="return_value")
 
         # Should not raise SystemExit on success
-        mock_client.get_all_spaces.assert_called_once_with(limit=1)
+        mock_client.get.assert_called_once_with("api/v2/spaces", params={"limit": 1})
 
     def test_ping_connection_failure(self, mocker: MockerFixture, temp_config_file: Path) -> None:
         """Test ping command with connection failure."""
