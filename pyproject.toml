@@ -4,7 +4,7 @@ requires = ["hatchling"]
 
 [project]
 name = "roundtripper"
-version = "0.3.1"
+version = "0.3.2"
 description = "Roundtripping with Confluence"
 readme = "README.md"
 requires-python = ">=3.13"

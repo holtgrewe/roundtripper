@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/holtgrewe/roundtripper/compare/roundtripper-v0.3.1...roundtripper-v0.3.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* use v2 API on Atlassian Cloud ([#34](https://github.com/holtgrewe/roundtripper/issues/34)) ([a4817fe](https://github.com/holtgrewe/roundtripper/commit/a4817fe840ad784c7448981e4a5b10307233d212))
+
 ## [0.3.1](https://github.com/holtgrewe/roundtripper/compare/roundtripper-v0.3.0...roundtripper-v0.3.1) (2026-11-23)
 
 
