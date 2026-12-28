@@ -17,6 +17,7 @@ def mock_client() -> MagicMock:
     """Create a mock Confluence client."""
     client = MagicMock()
     client.url = "https://example.atlassian.net/wiki"
+    client.cloud = False
     return client
 
 

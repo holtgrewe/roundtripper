@@ -1,5 +1,6 @@
 """Tests for PullService."""
 
+import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -14,6 +15,7 @@ def mock_client() -> MagicMock:
     """Create a mock Confluence client."""
     client = MagicMock()
     client.url = "https://example.atlassian.net/wiki"
+    client.cloud = False
     return client
 
 
@@ -544,3 +546,70 @@ class TestPagination:
         assert result.attachments_downloaded == 2
         # Should have been called twice - once for each page
         assert mock_client.get_attachments_from_content.call_count == 2
+
+
+class TestPullCloud:
+    """Tests for pulling from Confluence Cloud with the v2 API."""
+
+    def test_pull_page_with_attachments(self, mock_client: MagicMock, tmp_path: Path) -> None:
+        """Test pulling a page with ancestors and paginated attachments."""
+        mock_client.cloud = True
+
+        def attachment(name: str) -> dict[str, Any]:
+            return {
+                "id": f"att-{name}",
+                "status": "current",
+                "title": name,
+                "fileSize": 4,
+                "version": {"number": 2},
+                "downloadLink": f"/download/attachments/12/{name}",
+            }
+
+        def get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+            if path == "api/v2/pages/12/attachments":
+                if "cursor" in (params or {}):
+                    assert params == {"limit": 100, "cursor": "a=b"}
+                    return {"results": [attachment("two.png")], "_links": {}}
+                next_link = "/wiki/api/v2/pages/12/attachments?limit=100&cursor=a%3Db"
+                return {"results": [attachment("one.png")], "_links": {"next": next_link}}
+            responses: dict[str, dict[str, Any]] = {
+                "api/v2/pages/12": {
+                    "id": "12",
+                    "status": "current",
+                    "title": "Child",
+                    "spaceId": "9",
+                    "version": {"number": 3, "authorId": "u1"},
+                    "body": {"storage": {"value": "<p>Text</p>"}},
+                },
+                "api/v2/spaces/9": {"id": "9", "key": "SPACE", "name": "Space"},
+                "api/v2/pages/12/ancestors": {"results": [{"id": "1", "type": "page"}]},
+                "api/v2/pages/1": {"id": "1", "title": "Root"},
+            }
+            return responses[path]
+
+        mock_client.get.side_effect = get
+        mock_client._session.get.return_value.content = b"data"
+
+        result = PullService(client=mock_client, output_dir=tmp_path).pull_page(12)
+
+        assert result.errors == []
+        assert result.pages_downloaded == 1
+        assert result.attachments_downloaded == 2
+        page_dir = tmp_path / "SPACE" / "Root" / "Child"
+        page = json.loads((page_dir / "page.json").read_text())
+        assert page["version"]["number"] == 3
+        assert (page_dir / "attachments" / "two.png").read_bytes() == b"data"
+        mock_client._session.get.assert_any_call(
+            "https://example.atlassian.net/wiki/download/attachments/12/one.png"
+        )
+        mock_client.get_page_by_id.assert_not_called()
+
+    def test_attachment_listing_failure_is_an_error(
+        self, pull_service: PullService, mock_client: MagicMock, tmp_path: Path
+    ) -> None:
+        """Test that a failed attachment listing is reported."""
+        mock_client.get_attachments_from_content.side_effect = Exception("gone")
+
+        pull_service._pull_attachments(12, tmp_path)
+
+        assert pull_service.result.errors == ["Failed to fetch attachments for page 12: gone"]

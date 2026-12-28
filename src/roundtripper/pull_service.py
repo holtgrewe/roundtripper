@@ -10,7 +10,12 @@ from typing import Any
 from atlassian import Confluence
 from tqdm import tqdm
 
-from roundtripper.api_client import fetch_space
+from roundtripper.api_client import (
+    fetch_attachments,
+    fetch_page,
+    fetch_page_title,
+    fetch_space,
+)
 from roundtripper.file_utils import build_page_path, format_xml, save_file, save_json
 from roundtripper.models import AttachmentInfo, PageInfo, PullResult, SpaceInfo
 
@@ -162,13 +167,7 @@ class PullService:
         """
         try:
             LOGGER.debug("Fetching page metadata from API: page_id=%d", page_id)
-            page_data = self.client.get_page_by_id(
-                page_id,
-                expand="body.storage,body.view,body.export_view,body.editor2,"
-                "metadata.labels,ancestors,version,space",
-            )
-            assert isinstance(page_data, dict)  # atlassian SDK return type is too broad
-            page = PageInfo.from_api_response(page_data)
+            page = PageInfo.from_api_response(fetch_page(self.client, page_id))
             LOGGER.debug("Fetched page: %s (v%d)", page.title, page.version.number)
         except Exception as e:
             error_msg = f"Failed to fetch page {page_id}: {e}"
@@ -226,9 +225,7 @@ class PullService:
                 titles.append(self._ancestor_cache[ancestor_id])
             else:
                 try:
-                    ancestor_data = self.client.get_page_by_id(ancestor_id, expand="")
-                    assert isinstance(ancestor_data, dict)  # atlassian SDK return type is too broad
-                    title = ancestor_data.get("title", f"Page-{ancestor_id}")
+                    title = fetch_page_title(self.client, ancestor_id)
                     self._ancestor_cache[ancestor_id] = title
                     titles.append(title)
                 except Exception:  # pragma: no cover
@@ -297,37 +294,20 @@ class PullService:
             Directory where the page is stored.
         """
         attachments_dir = page_dir / "attachments"
-        start = 0
-        limit = 50
         LOGGER.debug("Checking for attachments on page %d", page_id)
 
-        while True:
-            try:
-                response = self.client.get_attachments_from_content(
-                    page_id,
-                    start=start,
-                    limit=limit,
-                    expand="version",
-                )
-                assert isinstance(response, dict)  # atlassian SDK return type is too broad
-            except Exception as e:  # pragma: no cover
-                LOGGER.warning("Failed to fetch attachments for page %d: %s", page_id, e)
-                break
+        try:
+            attachments = fetch_attachments(self.client, page_id)
+        except Exception as e:
+            error_msg = f"Failed to fetch attachments for page {page_id}: {e}"
+            LOGGER.warning(error_msg)
+            self.result.errors.append(error_msg)
+            return
 
-            results = response.get("results", [])
-            if not results:
-                break
-
-            LOGGER.debug("Found %d attachments (batch starting at %d)", len(results), start)
-
-            for att_data in results:
-                attachment = AttachmentInfo.from_api_response(att_data)
-                self._download_attachment(attachment, attachments_dir)
-
-            size = response.get("size", 0)
-            if size < limit:
-                break
-            start += size
+        LOGGER.debug("Found %d attachments", len(attachments))
+        for att_data in attachments:
+            attachment = AttachmentInfo.from_api_response(att_data)
+            self._download_attachment(attachment, attachments_dir)
 
     def _download_attachment(self, attachment: AttachmentInfo, attachments_dir: Path) -> None:
         """Download a single attachment.

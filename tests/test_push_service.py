@@ -16,6 +16,7 @@ def mock_client() -> MagicMock:
     """Create a mock Confluence client."""
     client = MagicMock()
     client.url = "https://example.atlassian.net/wiki"
+    client.cloud = False
     return client
 
 
@@ -258,7 +259,7 @@ class TestPushPage:
     def test_push_page_version_check_exception(
         self, push_service: PushService, mock_client: MagicMock, tmp_path: Path
     ) -> None:
-        """Test that version check exceptions don't block the push."""
+        """Test that a failed version check blocks the push."""
         page_dir = create_page_directory(
             tmp_path, "Test Page", content="<p>Original</p>", version=1
         )
@@ -275,18 +276,49 @@ class TestPushPage:
             },
             Exception("Network error"),
         ]
-        mock_client.update_page.return_value = {}
-
-        # Mock the refresh method to prevent actual pull
-        push_service._refresh_local_page = MagicMock()  # type: ignore[method-assign]
 
         result = push_service.push_page(page_dir)
 
-        # Version check exception is caught and logged, update proceeds
+        assert len(result.errors) == 1
+        assert "Network error" in result.errors[0]
+        assert result.pages_updated == 0
+        mock_client.update_page.assert_not_called()
+
+    @pytest.mark.parametrize(("force", "new_version"), [(False, 2), (True, 6)])
+    def test_push_page_cloud(
+        self, mock_client: MagicMock, tmp_path: Path, force: bool, new_version: int
+    ) -> None:
+        """Test that a Cloud push uses v2 and is based on the local version unless forced."""
+        mock_client.cloud = True
+        service = PushService(client=mock_client, message="msg", force=force, interactive=False)
+        page_dir = create_page_directory(tmp_path, "Test Page", version=1)
+        (page_dir / "page.xml").write_text("<p>New</p>", encoding="utf-8")
+        mock_client.get.return_value = {
+            "id": "12345",
+            "status": "current",
+            "title": "Test Page",
+            "spaceId": "9",
+            "version": {"number": 5 if force else 1},
+            "body": {"storage": {"value": "<p>Old</p>"}},
+        }
+        service._refresh_local_page = MagicMock()  # type: ignore[method-assign]
+
+        result = service.push_page(page_dir)
+
         assert result.errors == []
         assert result.pages_updated == 1
-        mock_client.update_page.assert_called_once()
-        push_service._refresh_local_page.assert_called_once()  # type: ignore[attr-defined]
+        mock_client.put.assert_called_once_with(
+            "api/v2/pages/12345",
+            data={
+                "id": "12345",
+                "status": "current",
+                "title": "Test Page",
+                "body": {"representation": "storage", "value": "<p>New</p>"},
+                "version": {"number": new_version, "message": "msg"},
+            },
+        )
+        mock_client.get_page_by_id.assert_not_called()
+        mock_client.update_page.assert_not_called()
 
     def test_push_page_recursive(
         self, push_service: PushService, mock_client: MagicMock, tmp_path: Path
