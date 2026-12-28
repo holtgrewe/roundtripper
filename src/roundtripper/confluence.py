@@ -5,7 +5,7 @@ from pathlib import Path
 
 import cyclopts
 
-from roundtripper.api_client import get_confluence_client
+from roundtripper.api_client import check_connection, get_confluence_client
 from roundtripper.config_interactive import main_config_menu_loop
 from roundtripper.config_store import get_settings
 from roundtripper.diff_service import DiffService
@@ -87,7 +87,7 @@ def ping() -> None:
         client = get_confluence_client()
 
         # Try to get space list (lightweight operation)
-        client.get_all_spaces(limit=1)
+        check_connection(client)
 
         LOGGER.info("✓ Connection successful!")
         LOGGER.info("✓ Successfully retrieved space list")

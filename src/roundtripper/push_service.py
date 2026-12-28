@@ -12,6 +12,7 @@ from pathlib import Path
 from atlassian import Confluence
 from tqdm import tqdm
 
+from roundtripper.api_client import fetch_page_content, update_page
 from roundtripper.file_utils import format_xml
 from roundtripper.models import PageInfo, PushResult
 from roundtripper.pull_service import PullService
@@ -225,25 +226,12 @@ class PushService:
         Returns
         -------
         str
-            Server content or stored content as fallback, formatted for comparison.
+            Server content, formatted for comparison.
         """
-        try:
-            # Fetch current content from server with storage format
-            server_response = self.client.get_page_by_id(
-                page_info.id, expand="body.storage,version"
-            )
-            assert isinstance(server_response, dict)
-            server_content = server_response.get("body", {}).get("storage", {}).get("value", "")
-            # Format server XML to match local formatted XML for accurate comparison
-            return format_xml(server_content)
-        except Exception as e:  # pragma: no cover
-            # If we can't fetch from server, fall back to stored content
-            LOGGER.warning(
-                "Could not fetch server content for page %d: %s. Using stored content.",
-                page_info.id,
-                e,
-            )
-            return page_info.body_storage
+        server_response = fetch_page_content(self.client, page_info.id)
+        server_content = server_response.get("body", {}).get("storage", {}).get("value", "")
+        # Format server XML to match local formatted XML for accurate comparison
+        return format_xml(server_content)
 
     def _has_content_changed_with_server(self, local_content: str, server_content: str) -> bool:
         """Check if local content differs from server content.
@@ -345,27 +333,24 @@ class PushService:
         str | None
             Conflict message if conflict detected, None otherwise.
         """
-        try:
-            server_response = self.client.get_page_by_id(page_info.id, expand="version")
-            assert isinstance(server_response, dict)
-            server_version = server_response.get("version", {}).get("number", 0)
-            LOGGER.debug(
-                "Version check: page_id=%d, local=%d, server=%d",
-                page_info.id,
-                page_info.version.number,
-                server_version,
+        server_version = self._get_server_version(page_info)
+        LOGGER.debug(
+            "Version check: page_id=%d, local=%d, server=%d",
+            page_info.id,
+            page_info.version.number,
+            server_version,
+        )
+
+        if server_version > page_info.version.number:
+            return (
+                f"Conflict: {page_info.title} - "
+                f"local version {page_info.version.number}, "
+                f"server version {server_version}"
             )
-
-            if server_version > page_info.version.number:
-                return (
-                    f"Conflict: {page_info.title} - "
-                    f"local version {page_info.version.number}, "
-                    f"server version {server_version}"
-                )
-        except Exception as e:
-            LOGGER.debug("Could not check version for page %d: %s", page_info.id, e)
-
         return None
+
+    def _get_server_version(self, page_info: PageInfo) -> int:
+        return fetch_page_content(self.client, page_info.id)["version"]["number"]
 
     def _update_page(self, page_info: PageInfo, content: str) -> None:
         """Update a page on Confluence.
@@ -382,12 +367,16 @@ class PushService:
             page_info.id,
             page_info.title,
         )
-        self.client.update_page(
-            page_id=page_info.id,
+        base_version = page_info.version.number
+        if self.force and self.client.cloud:
+            base_version = self._get_server_version(page_info)
+        update_page(
+            self.client,
+            page_info.id,
             title=page_info.title,
             body=content,
-            type="page",
-            version_comment=self.message,
+            message=self.message,
+            base_version=base_version,
         )
         LOGGER.debug("API call successful for page %d", page_info.id)
 

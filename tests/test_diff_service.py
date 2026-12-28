@@ -17,6 +17,7 @@ def mock_client() -> MagicMock:
     """Create a mock Confluence client."""
     client = MagicMock()
     client.url = "https://example.atlassian.net/wiki"
+    client.cloud = False
     return client
 
 
@@ -68,6 +69,7 @@ class TestDiffSpace:
             "name": "Test Space",
             "homepage": {"id": "12345"},
         }
+        mock_client.cloud = False
         mock_client.get_space.return_value = space_data
 
         page_data: dict[str, Any] = {
@@ -110,6 +112,7 @@ class TestDiffSpace:
             "name": "Test Space",
             "homepage": {"id": "12345"},
         }
+        mock_client.cloud = False
         mock_client.get_space.return_value = space_data
 
         page_data: dict[str, Any] = {
@@ -166,6 +169,7 @@ class TestDiffSpace:
             "name": "Test Space",
             "homepage": {"id": "12345"},
         }
+        mock_client.cloud = False
         mock_client.get_space.return_value = space_data
 
         # Mock page fetch to fail
